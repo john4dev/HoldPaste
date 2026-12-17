@@ -281,12 +281,13 @@ class MainWindow:
         self.search_var = tk.StringVar()
         self._search_job: Optional[str] = None
         box = tk.Frame(bar, bg=theme.BG)
-        box.pack(side="right")
+        box.pack(side="right", anchor="n")
         theme.label(box, T("search"), "small", fg=theme.MUTED).pack(side="left", padx=(0, 6))
         theme.entry(box, self.search_var, width=16).pack(side="left", ipady=3)
         self.search_var.trace_add("write", lambda *_: self._search_changed())
-        self.chips = tk.Frame(bar, bg=theme.BG)
-        self.chips.pack(side="left", fill="x")
+        self.chips = tk.Frame(bar, bg=theme.BG, width=1, height=1)
+        self.chips.pack(side="left", fill="x", expand=True, padx=(0, 12))
+        self.chips.bind("<Configure>", self._flow_chips)
 
         area = tk.Frame(win, bg=theme.BG)
         area.grid(row=4, column=0, sticky="nsew", padx=(22, 14))
@@ -366,13 +367,12 @@ class MainWindow:
     # --------------------------------------------------------------- groups
     def _chip(self, text: str, gid: str) -> None:
         active = gid == self.group
-        button = tk.Button(self.chips, text=text, command=lambda: self.select_group(gid), relief="flat", bd=0,
+        tk.Button(self.chips, text=text, command=lambda: self.select_group(gid), relief="flat", bd=0,
                            bg=theme.ACCENT if active else theme.CARD,
                            fg=theme.ACCENT_TEXT if active else theme.TEXT,
                            activebackground=theme.ACCENT_HOVER if active else theme.CARD_HOVER,
                            activeforeground=theme.ACCENT_TEXT if active else theme.TEXT,
                            padx=12, pady=4, cursor="hand2", highlightthickness=0, font=theme.fonts(self.win)["ui"])
-        button.pack(side="left", padx=(0, 6))
 
     def build_chips(self) -> None:
         for child in self.chips.winfo_children():
@@ -382,9 +382,31 @@ class MainWindow:
         self._chip(T("all_snippets"), "all")
         for group in self.store.groups:
             self._chip(group["name"], group["id"])
-        theme.button(self.chips, "＋ " + T("new_group"), self.add_group, "ghost", padx=10, pady=4).pack(side="left")
+        theme.button(self.chips, "＋ " + T("new_group"), self.add_group, "ghost", padx=10, pady=4)
         if self.group != "all":
-            theme.button(self.chips, "⋯", self.group_menu, "ghost", padx=10, pady=4).pack(side="left", padx=(6, 0))
+            theme.button(self.chips, "⋯", self.group_menu, "ghost", padx=10, pady=4)
+        self.chips.after_idle(self._flow_chips)
+
+    def _flow_chips(self, _event=None) -> None:
+        """Lay the chips out left to right and wrap onto a new line when the row is full,
+        so every group (and the ⋯ menu) stays reachable however many groups there are."""
+        try:
+            width = self.chips.winfo_width()
+            if width <= 1:
+                return
+            gap = 6
+            x = y = row_h = 0
+            for child in self.chips.winfo_children():
+                w, h = child.winfo_reqwidth(), child.winfo_reqheight()
+                if x and x + w > width:
+                    x, y, row_h = 0, y + row_h + gap, 0
+                child.place(x=x, y=y)
+                x += w + gap
+                row_h = max(row_h, h)
+            if self.chips.winfo_reqheight() != y + row_h:
+                self.chips.configure(height=y + row_h)
+        except tk.TclError:
+            pass
 
     def select_group(self, gid: str) -> None:
         self.flush()
